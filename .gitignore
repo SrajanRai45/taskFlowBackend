@@ -6,6 +6,6 @@ __pycache__/
 .env
 
 # local docs
-agents.md
+AGENTS.md
 taskflow_specifications.md
 newInstructions.txt
