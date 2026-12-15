@@ -8,3 +8,6 @@ __pycache__/
 # specific files
 agents.md
 taskflow_specifications.md
+.neon
+node_modules/
+.env.local
