@@ -25,7 +25,7 @@ TEST_BROKER_URL = os.environ.get(
 JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long"
 CRON_SECRET = "test-cron-secret"
 
-os.environ["DB_URL"] = TEST_DB_URL
+os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["JWT_SECRET"] = JWT_SECRET
 os.environ["CELERY_BROKER_URL"] = TEST_BROKER_URL
 os.environ["CRON_SECRET"] = CRON_SECRET

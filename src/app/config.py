@@ -8,7 +8,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    DB_URL: str = "postgresql+asyncpg://taskflow:taskflow@localhost:5432/taskflow"
+    DATABASE_URL: str = "postgresql+asyncpg://taskflow:taskflow@localhost:5432/taskflow"
     JWT_SECRET: str = "change-me-in-production-at-least-32-bytes"
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CRON_SECRET: str = "change-me-cron-secret"

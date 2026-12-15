@@ -33,7 +33,7 @@ services:
       redis:
         condition: service_healthy
     environment:
-      DB_URL: postgresql+asyncpg://taskflow:taskflow@db:5432/taskflow
+      DATABASE_URL: postgresql+asyncpg://taskflow:taskflow@db:5432/taskflow
       JWT_SECRET: ${JWT_SECRET:-dev-jwt-secret-change-me-32-bytes-min}
       CELERY_BROKER_URL: redis://redis:6379/0
       CRON_SECRET: ${CRON_SECRET:-dev-cron-secret}

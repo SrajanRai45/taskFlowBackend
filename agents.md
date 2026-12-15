@@ -93,7 +93,7 @@ tests/e2e/                    # pytest async e2e tests
 
 ## Implementation Details & Decisions (post-build memory)
 
-- **Config env vars:** `DB_URL`, `JWT_SECRET`, `CELERY_BROKER_URL`, `CRON_SECRET` (all have local dev defaults; JWT secret default is >=32 bytes to avoid PyJWT warnings).
+- **Config env vars:** `DATABASE_URL`, `JWT_SECRET`, `CELERY_BROKER_URL`, `CRON_SECRET` (all have local dev defaults; JWT secret default is >=32 bytes to avoid PyJWT warnings). Note: original spec text said `DB_URL`, but deploy instructions require `DATABASE_URL`; code, compose, tests, and `.env` all use `DATABASE_URL` now.
 - **DB session:** async engine + `AsyncSessionLocal` in `database.py`; `lifespan` in `main.py` runs `Base.metadata.create_all` (no migrations/Alembic, per spec).
 - **Auth:** `POST /auth/register` returns user (no password hash); duplicate username/email -> 409. `POST /auth/login` accepts `username` or `email` in the `username` field with `password`, returns `{access_token, token_type: "bearer"}`. JWT HS256, 24h expiry. REST guard via HTTPBearer; WS token via `?token=` query param or `Authorization: Bearer`.
 - **Services:** instantiated with `db` session (`TasksService(db)`, etc.). `ConnectionManager` + module-level `manager` in `rooms/service.py`; `RoomService.dispatch` handles WS actions.
@@ -108,7 +108,7 @@ tests/e2e/                    # pytest async e2e tests
   - Aggregation upserts per user via PostgreSQL `ON CONFLICT (user_id, report_type, period_start) DO UPDATE`.
   - Celery tasks `reports.generate_daily_report` / `reports.generate_weekly_report` use a fresh async engine per run with `asyncio.run`.
   - Cron trigger header: `X-Cron-Secret`; invalid/missing -> 401; invalid report type -> 400; success -> 202 `{status: "queued", report_type, task_id}`. `GET /reports` requires JWT and accepts optional `report_type` (DAILY/WEEKLY, case-insensitive).
-- **Docker:** `Dockerfile` uses `python:3.12-slim` + copied `uv` binary `ghcr.io/astral-sh/uv:0.13.15`, `uv sync --frozen --no-dev`. `entrypoint.sh` starts Celery worker in background + `exec uvicorn` on `${PORT:-8000}`. Compose services: `db` (postgres:16-alpine), `redis` (redis:7-alpine), `app`. Default dev secrets in compose are >=32 bytes for JWT.
+- **Docker:** `Dockerfile` uses `python:3.12-slim` + copied `uv` binary `ghcr.io/astral-sh/uv:0.13.15`, `uv sync --frozen --no-dev`. `entrypoint.sh` starts Celery worker in background with `--pool=solo` (low memory for Render Free) + `exec uvicorn` on `${PORT:-8000}` (Render sets `PORT`). Compose services: `db` (postgres:16-alpine), `redis` (redis:7-alpine), `app`. Default dev secrets in compose are >=32 bytes for JWT.
 - **Tests:** `pytest` config sets `asyncio_mode="auto"` and session loop scopes. `tests/e2e/conftest.py` sets test env before app import, creates `taskflow_test` DB via asyncpg, drops/creates tables, launches a real Celery worker subprocess (`--pool=solo`) and in-process Uvicorn server on a free port; tests use `httpx.AsyncClient` + `websockets` client. Requires Postgres/Redis on localhost:5432/6379 (`docker compose up -d db redis`). `websockets` added to dev dependency group.
 - **Resolved versions note:** SQLAlchemy 2.1.10, pytest 9.2.0, FastAPI 0.168.1, Starlette 1.10.0, Celery 5.7.0, pydantic 2.14.4.
 
@@ -124,6 +124,7 @@ tests/e2e/                    # pytest async e2e tests
 - [x] Added e2e tests in `tests/e2e/`: `conftest.py`, `test_auth.py`, `test_tasks_rooms.py`, `test_websocket.py`, `test_timers_reports.py`.
 - [x] Verified `docker compose config`, `docker compose build app`, full stack smoke (register 201 via compose app), and `pytest -q` -> **5 passed** (no warnings after lengthening test/default JWT secret).
 - [x] Stop compose services after testing (`docker compose down`) to leave clean environment.
+- [x] Deploy-readiness cleanup: removed stray Node/Neon files (`neon.ts`, `package.json`, `package-lock.json`, `.env.local`, `.neon`, `node_modules/`); renamed env var `DB_URL` -> `DATABASE_URL` across code/compose/tests/`.env`; switched Celery entrypoint to `--pool=solo` for Render Free; updated `.gitignore`. Re-verified `pytest -q` (5 passed), app `SELECT 1` against Neon, Docker build + compose smoke register 201, then stopped compose.
 
 ## Neon Setup & Secrets (memory)
 
@@ -133,18 +134,28 @@ tests/e2e/                    # pytest async e2e tests
   - Org: `org-young-bar-15288734`
   - Production branch: `production` (`br-curly-recipe-awg2ym0h`)
   - Console: https://console.neon.tech/app/projects/orange-fire-55465495/
-- Neon generated/updated in repo: `.neon`, `neon.ts`, `package.json`, `package-lock.json`, `.env.local`; installed Neon skills and MCP server into opencode user config (`/home/srajan/.config/opencode/opencode.jsonc`, URL `https://mcp.neon.tech/mcp`). Minted an MCP API key (avoid printing/committing). User may need to restart agent to load MCP server.
-- `.env.local` (created by `neon init`, ignored) contains `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `NEON_BRANCH`, `NEON_BRANCH_ID`, `NEON_FUNCTION_HOST_SUFFIX`. App does NOT read `.env.local`.
+- Neon init had generated `neon.ts`, `package.json`, `package-lock.json`, `.env.local`, `.neon`, `node_modules/`; per `newInstructions.txt` cleanup these stray Node/Neon files were removed so repo stays strictly Python (`uv` + `pyproject.toml`). Neon skills/MCP user-level config remains installed (`/home/srajan/.config/opencode/opencode.jsonc`, URL `https://mcp.neon.tech/mcp`). Minted MCP API key was not stored in repo.
 - Created `.env` (ignored, mode 600) with app-required keys:
-  - `DB_URL`: derived from Neon `DATABASE_URL` pooled endpoint, scheme `postgresql+asyncpg://`, query converted from `sslmode`/`channel_binding` to `?ssl=require` because asyncpg rejects `channel_binding` (`TypeError: connect() got an unexpected keyword argument 'channel_binding'`). Verified `SELECT 1` against Neon succeeds.
+  - `DATABASE_URL` (renamed from `DB_URL` for Render alignment): derived from Neon pooled `DATABASE_URL`; scheme `postgresql+asyncpg://`, query converted from `sslmode`/`channel_binding` to `?ssl=require` because asyncpg rejects `channel_binding`. Verified `SELECT 1` against Neon succeeds.
   - `JWT_SECRET`: generated random (64 chars).
   - `CRON_SECRET`: generated random (43 chars).
-  - `CELERY_BROKER_URL`: `redis://localhost:6379/0` (local docker compose Redis; not provided by Neon).
-- NEVER print or commit secret values from `.env` / `.env.local`; `.env`, `.env.local`, `.neon`, `node_modules/` are gitignored (Neon init also added `agents.md`, `taskflow_specifications.md` to `.gitignore`). `.env.local` also chmod 600.
-- Our app config expects exactly `DB_URL`, `JWT_SECRET`, `CELERY_BROKER_URL`, `CRON_SECRET`; if using Neon unpooled URL for migrations/tests convert similarly.
+  - `CELERY_BROKER_URL`: currently `redis://localhost:6379/0` locally; on Render must be set to Upstash Redis TLS URL `rediss://default:<token>@<endpoint>.upstash.io:6379?ssl_cert_reqs=required` (or `CERT_NONE`; Celery accepts both strings for backend; `required` preferred). Never commit `.env`.
+- NEVER print or commit secret values from `.env` / `.env.local`.
+- Our app config expects exactly `DATABASE_URL`, `JWT_SECRET`, `CELERY_BROKER_URL`, `CRON_SECRET`.
+
+## Render Deploy Notes (memory)
+
+- Render Web Service (Docker runtime, branch `main`, Free, region Virginia/US East) env vars to add in Dashboard -> Environment:
+  - `DATABASE_URL` = Neon asyncpg URL with `?ssl=require` (from local `.env`)
+  - `CELERY_BROKER_URL` = Upstash Redis TLS URL (`rediss://...`)
+  - `JWT_SECRET` = local `.env` value or new random 32+ chars
+  - `CRON_SECRET` = local `.env` value or new random 32+ chars
+- App does not read `CORS_ORIGINS` currently (not in spec); only the four vars above are required.
+- QStash schedules: POST `https://<render-service>/internal/reports/trigger/daily` cron `5 0 * * *`, and `/weekly` cron `15 0 * * 1`, both with header `x-cron-secret: <CRON_SECRET>`.
+- User handles git commit/merge `dev` -> `main`/push and Render/Upstash dashboards; agent only made code deploy-ready. Current branch is `dev`.
 
 ## Next Steps (pending)
 
-- Development complete per spec; awaiting user review/commit (user handles all commits).
-- Restart opencode agent once to load the newly configured Neon MCP server (skill list already includes Neon skills).
-- If further changes requested: remember local Postgres/Redis compose services are not running by default; start with `docker compose up -d db redis` before `uv run pytest`. For production data use Neon credentials from `.env`.
+- User: review/commit cleanup + rename changes on `dev` (user handles all commits), merge into `main`, push, create Upstash Redis + Render Web Service, set the 4 env vars above, configure QStash schedules.
+- Restart opencode agent once if Neon MCP server not loaded.
+- If further changes requested locally: start local Postgres/Redis with `docker compose up -d db redis` before `uv run pytest`. For production data use Neon credentials from `.env`.

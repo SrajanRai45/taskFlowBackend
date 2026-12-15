@@ -42,7 +42,7 @@ async def aggregate_reports(report_type: ReportType) -> int:
         period_end + timedelta(days=1), time.min, tzinfo=timezone.utc
     )
 
-    engine = create_async_engine(settings.DB_URL)
+    engine = create_async_engine(settings.DATABASE_URL)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with session_factory() as session:
