@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .env
 
-# specific files
+# local docs
 agents.md
 taskflow_specifications.md
+newInstructions.txt
