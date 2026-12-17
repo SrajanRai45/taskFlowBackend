@@ -245,8 +245,8 @@ Supported actions:
 
 ## Report Aggregation
 
-- **Daily period (UTC):** today → today.
-- **Weekly period (UTC):** current ISO week, Monday → Sunday.
+- **Daily period (UTC):** the previous UTC day (the completed day when the 00:05 UTC job runs).
+- **Weekly period (UTC):** the previous ISO week, Monday → Sunday (the completed week when the Monday 00:15 UTC job runs).
 - **Metrics per user:**
   - `total_focus_seconds` — sum of `timer_logs.duration_seconds` for timers started in the period.
   - `tasks_completed` — completed tasks created in the period.
@@ -269,6 +269,21 @@ In production, create two HTTP `POST` schedules in QStash for your deployed API 
 | :--- | :--- | :--- |
 | Daily report | `https://<your-service>.onrender.com/internal/reports/trigger/daily` | `5 0 * * *` |
 | Weekly report | `https://<your-service>.onrender.com/internal/reports/trigger/weekly` | `15 0 * * 1` |
+
+When creating schedules through the QStash REST API (instead of the Console Headers field), prefix the forwarded header with `Upstash-Forward-`:
+
+```bash
+curl -X POST "https://qstash-us-east-1.upstash.io/v2/schedules/https://<your-service>.onrender.com/internal/reports/trigger/daily" \
+  -H "Authorization: Bearer <QSTASH_TOKEN>" \
+  -H "Upstash-Cron: 5 0 * * *" \
+  -H "Upstash-Schedule-Id: taskflow-daily-report" \
+  -H "Upstash-Method: POST" \
+  -H "Upstash-Forward-X-Cron-Secret: <CRON_SECRET>" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+Use `Upstash-Forward-X-Cron-Secret` so QStash strips the prefix and delivers `X-Cron-Secret` to the app.
 
 ---
 
