@@ -27,11 +27,18 @@ celery_app.conf.update(
 def get_report_period(
     report_type: ReportType, reference_date: date | None = None
 ) -> tuple[date, date]:
+    """Return the completed period to aggregate for a report run.
+
+    Scheduled triggers run just after midnight UTC, so daily reports cover the
+    previous UTC day and weekly reports cover the previous ISO week (Mon-Sun).
+    """
     today = reference_date or datetime.now(timezone.utc).date()
     if report_type == ReportType.DAILY:
-        return today, today
-    period_start = today - timedelta(days=today.weekday())
-    period_end = period_start + timedelta(days=6)
+        previous_day = today - timedelta(days=1)
+        return previous_day, previous_day
+    current_week_start = today - timedelta(days=today.weekday())
+    period_start = current_week_start - timedelta(days=7)
+    period_end = current_week_start - timedelta(days=1)
     return period_start, period_end
 
 
